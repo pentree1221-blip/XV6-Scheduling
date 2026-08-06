@@ -76,7 +76,6 @@ usertrap(void)
     printf("            sepc=0x%lx stval=0x%lx\n", r_sepc(), r_stval());
     setkilled(p);
   }
-
   if(killed(p))
     kexit(-1);
 
@@ -164,6 +163,24 @@ kerneltrap()
 void
 clockintr()
 {
+  //nice 값에 따라 vruntime 값 증가
+  struct proc* p = myproc();
+  if(p!=0){
+
+    p->runtime++;
+
+  switch(p->nice){
+    case -3 : p->rbnode.key += 1; break;  //break의 중요성
+    case -2 : p->rbnode.key += 2; break;
+    case -1 : p->rbnode.key += 4; break;
+    case 0 : p->rbnode.key += 8;  break;
+    case 1 : p->rbnode.key += 16; break;
+    case 2 : p->rbnode.key += 32; break;
+    default : break;
+
+  }
+}
+
   if(cpuid() == 0){
     acquire(&tickslock);
     ticks++;

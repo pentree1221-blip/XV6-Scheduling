@@ -3,12 +3,15 @@
 #include "memlayout.h"
 #include "riscv.h"
 #include "spinlock.h"
+#include "rbtree.h"
 #include "proc.h"
 #include "defs.h"
 
 struct cpu cpus[NCPU];
 
 struct proc proc[NPROC];
+
+struct rb_tree RBTtree;
 
 struct proc *initproc;
 
@@ -48,6 +51,10 @@ void
 procinit(void)
 {
   struct proc *p;
+
+  //RBTtree 초기화
+  initlock(&RBTtree.lock, "rbtree");
+  RBTtree.root = 0;
 
   initlock(&pid_lock, "nextpid");
   initlock(&wait_lock, "wait_lock");
@@ -124,6 +131,10 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
+  p->rbnode.key = 0;
+  p->rbnode.data = p;
+  p->nice = 0;
+  p->runtime = 0;
 
   // Allocate a trapframe page.
   if((p->trapframe = (struct trapframe *)kalloc()) == 0){
@@ -227,6 +238,9 @@ userinit(void)
   p->cwd = namei("/");
 
   p->state = RUNNABLE;
+  acquire(&RBTtree.lock);
+  rb_insert(&RBTtree, &(p->rbnode));
+  release(&RBTtree.lock);
 
   release(&p->lock);
 }
@@ -300,6 +314,9 @@ kfork(void)
 
   acquire(&np->lock);
   np->state = RUNNABLE;
+acquire(&RBTtree.lock);
+rb_insert(&RBTtree, &np->rbnode);
+release(&RBTtree.lock);
   release(&np->lock);
 
   return pid;
@@ -435,10 +452,19 @@ scheduler(void)
     // to avoid a possible race between an interrupt
     // and wfi.
     intr_on();
-    intr_off();
 
-    int found = 0;
-    for(p = proc; p < &proc[NPROC]; p++) {
+ 
+
+      acquire(&RBTtree.lock);
+      struct rb_node* Node = rb_first(RBTtree.root);
+      if(Node == 0){
+      release(&RBTtree.lock);
+      asm volatile("wfi");
+      continue;
+    }
+      rb_delete(&RBTtree, Node);
+      release(&RBTtree.lock);
+      p = Node->data;
       acquire(&p->lock);
       if(p->state == RUNNABLE) {
         // Switch to chosen process.  It is the process's job
@@ -451,14 +477,9 @@ scheduler(void)
         // Process is done running for now.
         // It should have changed its p->state before coming back.
         c->proc = 0;
-        found = 1;
       }
       release(&p->lock);
-    }
-    if(found == 0) {
-      // nothing to run; stop running on this core until an interrupt.
-      asm volatile("wfi");
-    }
+
   }
 }
 
@@ -485,6 +506,8 @@ sched(void)
     panic("sched interruptible");
 
   intena = mycpu()->intena;
+  //스케줄러로 이동하기전 출력
+  kcurProc();
   swtch(&p->context, &mycpu()->context);
   mycpu()->intena = intena;
 }
@@ -496,6 +519,9 @@ yield(void)
   struct proc *p = myproc();
   acquire(&p->lock);
   p->state = RUNNABLE;
+  acquire(&RBTtree.lock);
+  rb_insert(&RBTtree, &(p->rbnode));
+  release(&RBTtree.lock);
   sched();
   release(&p->lock);
 }
@@ -580,6 +606,9 @@ wakeup(void *chan)
       acquire(&p->lock);
       if(p->state == SLEEPING && p->chan == chan) {
         p->state = RUNNABLE;
+  acquire(&RBTtree.lock);
+  rb_insert(&RBTtree, &(p->rbnode));
+  release(&RBTtree.lock);
       }
       release(&p->lock);
     }
@@ -601,6 +630,9 @@ kkill(int pid)
       if(p->state == SLEEPING){
         // Wake process from sleep().
         p->state = RUNNABLE;
+  acquire(&RBTtree.lock);
+  rb_insert(&RBTtree, &(p->rbnode));
+  release(&RBTtree.lock);
       }
       release(&p->lock);
       return 0;
@@ -687,4 +719,26 @@ procdump(void)
     printf("%d %s %s", p->pid, state, p->name);
     printf("\n");
   }
+}
+
+void kcurProc(void){
+
+  struct proc *p = myproc();
+  printf("pid:%d, name:%s, timepriority:%ld, nice : %d, realruntime : %d\n"
+    , p->pid, p->name, p->rbnode.key, p->nice, p->runtime);
+  return;
+
+}
+
+int ksetnice(int nice){
+  
+  //유효하지 않은 nice 값인 경우 1을 출력
+  if(nice < -3 || nice > 2)
+    return 1;  
+  
+  struct proc *p = myproc();
+  p->nice = nice;
+  return 1;
+
+
 }

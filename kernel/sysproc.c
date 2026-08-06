@@ -107,3 +107,17 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+uint64 
+sys_curProc(void)
+{
+  kcurProc();
+  return 0;
+}
+
+uint64
+sys_setnice(void){
+  int nice;
+  argint(0, &nice);
+  return ksetnice(nice);
+}

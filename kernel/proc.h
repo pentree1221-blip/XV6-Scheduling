@@ -1,3 +1,6 @@
+#include "spinlock.h"
+#include "rbtree.h"
+
 // Saved registers for kernel context switches.
 struct context {
   uint64 ra;
@@ -104,4 +107,10 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+
+  struct rb_node rbnode;  //rbnode.key 값이 vruntime
+  int nice;               //nice 값 -3, -2, -1, 0, 1, 2
+  int runtime;
+
+
 };
