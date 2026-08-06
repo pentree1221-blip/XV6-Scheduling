@@ -164,6 +164,11 @@ kerneltrap()
 void
 clockintr()
 {
+  struct proc* p = myproc();
+  if(p!=0)
+    p->runtime++;
+
+
   if(cpuid() == 0){
     acquire(&tickslock);
     ticks++;

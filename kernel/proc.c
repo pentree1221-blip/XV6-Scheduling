@@ -485,6 +485,8 @@ sched(void)
     panic("sched interruptible");
 
   intena = mycpu()->intena;
+  //스케줄러로 이동하기전 출력
+  kcurProc();
   swtch(&p->context, &mycpu()->context);
   mycpu()->intena = intena;
 }
@@ -687,4 +689,13 @@ procdump(void)
     printf("%d %s %s", p->pid, state, p->name);
     printf("\n");
   }
+}
+
+void kcurProc(void){
+
+  struct proc *p = myproc();
+  printf("pid:%d, name:%s, realruntime : %d\n"
+    , p->pid, p->name, p->runtime);
+  return;
+
 }
